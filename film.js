@@ -93,17 +93,17 @@ const Film = (() => {
     ],p);
     ball[3] += .047*pan;
     ball[4] += .042*tilt;
-    const horse = path([
+    const queen = path([
       [.75,.72,.53,.17,-.55,.09,-.06],
-      [.82,.68,.49,choose(.34,.48),-.34,.06,0],
-      [.895,.528,.479,choose(.49,.646),-.16,-.025,0],
-      [.956,.5,.465,choose(.556,.702),.08,-.061,0],
-      [1,.496,.46,choose(.578,.72),.202,-.083,0]
+      [.82,.68,.49,choose(.378,.48),-.34,.06,0],
+      [.895,.528,.479,choose(.527,.646),-.16,-.018,0],
+      [.956,.5,.465,choose(.60,.702),.015,-.029,0],
+      [1,.5,.46,choose(.622,.72),.078,-.043,0]
     ],p);
-    horse[3] += .04*wave + pan*.15;
-    horse[4] += tilt*.065;
+    queen[3] += .032*wave + pan*.12;
+    queen[4] += tilt*.065;
     // Every shot remains seekable even when the graphics context is unavailable.
-    return {p,ratio,mobile,time,pan,tilt, tooth,ace,king,ball,horse,
+    return {p,ratio,mobile,time,pan,tilt, tooth,ace,king,ball,queen,
       enamel:1-ease(.189,.231,p), paper:ease(.127,.187,p)*(1-ease(.519,.547,p)),
       pool:ease(.496,.508,p)*(1-ease(.853,.87,p)), chess:ease(.768,.824,p),
       water:1-ease(.09,.227,p), cloth:ease(.506,.554,p)*(1-ease(.756,.815,p)), board:ease(.756,.815,p)};
@@ -201,6 +201,7 @@ const Film = (() => {
     void main(){
       uv=point.xy;
       vec3 v=vec3(uv-.5,point.z);
+      if(kind==4)v.x*=.6666667;
       if(kind==1||kind==2){
         v.x*=.6666667;
         v.z=(.019-.14*v.x*v.x+.034*v.x*v.y)*clamp((.485-lens.y)*12.,0.,1.);
@@ -295,6 +296,11 @@ const Film = (() => {
         float spec=pow(abs(dot(halfVector,norm)),38.);
         col*=.99+.052*norm.y;
         col+=vec3(.53,.8,1.)*(.16*fresnel+.175*spec+.22*sheen*light);
+        if(kind==4){
+          float sweep=stripe(uv.x+.35*uv.y-.64-.58*sin((p-.917)*14.+t*.55),.033);
+          float facets=1.-smoothstep(.3,.42,uv.y)+smoothstep(.69,.85,uv.y);
+          col+=vec3(.72,.93,1.)*sweep*facets*smoothstep(.42,.88,light)*.55;
+        }
         if(mirror>.0){col*=vec3(.48,.71,.99);alpha*=.34*smoothstep(.68,.99,uv.y);}
       }
       pixel=vec4(col,alpha*shot.w);
@@ -409,7 +415,7 @@ const Film = (() => {
 
   // A pair of rounded shells follows the enamel and carved glass silhouettes.
   // Distance from the contour determines local thickness, including the split roots.
-  function relief(gl, image, knight) {
+  function relief(gl, image, isQueen) {
     const n=210, count=n*n, vertices=[], faces=[];
     const canvas=document.createElement('canvas');
     canvas.width=canvas.height=n;
@@ -434,13 +440,20 @@ const Film = (() => {
       const before=d.slice();
       for(let i=n;i<count-n;i++)d[i]=(before[i]*2+before[i-1]+before[i+1]+before[i-n]+before[i+n])/6;
     }
+    // Measure the turned stem and base independently at every height.
+    const radii=new Float32Array(n);
+    if(isQueen) for(let y=0;y<n;y++) {
+      for(let x=0;x<n;x++) if(rgba[(y*n+x)*4+3]>128)
+        radii[y]=Math.max(radii[y],Math.abs((x+.5)/n-.5)*2/3);
+    }
     for(let i=0;i<count;i++){
       const x=(i%n+.5)/n,y=(Math.floor(i/n)+.5)/n;
-      const r=knight ? .177 : .292;
+      const r=isQueen ? .097 : .292;
       let h=.75*Math.sqrt(Math.max(0,d[i]/n*(2*r-d[i]/n)))*ease(0,6,d[i]);
-      if(knight && d[i]) {
-        const base=Math.sqrt(Math.max(0,.27*.27-(x-.5)**2));
-        h=mix(h,.62*base*ease(0,7,d[i]),ease(.56,.71,y));
+      if(isQueen && d[i]) {
+        const radius=radii[Math.floor(i/n)];
+        const body=Math.sqrt(Math.max(0,radius**2-((x-.5)*2/3)**2));
+        h=mix(h,.65*body*ease(0,4,d[i]),ease(.19,.31,y));
       }
       vertices.push(x,y,h);
       if(i%n && i>=n && (d[i]+d[i-1]+d[i-n]+d[i-n-1]>0))
@@ -495,7 +508,7 @@ const Film = (() => {
       gl.bindTexture(gl.TEXTURE_2D,maps[id]);
     }
     function render(f) {
-      const {p,ratio,mobile,time,pan,tilt,ball,horse}=f;
+      const {p,ratio,mobile,time,pan,tilt,ball,queen}=f;
       const lens=[ratio,p,time,Number(mobile)], layers=[f.water,f.cloth,f.board,f.paper];
       function use(program){
         gl.useProgram(program.id);
@@ -511,7 +524,7 @@ const Film = (() => {
       const bg=use(scene);
       ['sea','cloth','board'].forEach((name,i)=>{bind(i,i+5);gl.uniform1i(bg[name],i);});
       gl.uniform3f(bg.contact,ball[0],ball[1]+.5*ball[2],ball[2]);
-      gl.uniform3f(bg.pedestal,horse[0],horse[1]+.48*horse[2],horse[2]);
+      gl.uniform3f(bg.pedestal,queen[0],queen[1]+.48*queen[2],queen[2]);
       rect();
 
       gl.enable(gl.BLEND);
@@ -532,10 +545,10 @@ const Film = (() => {
         shapes[id]();
       }
       if(f.chess){
-        const reflection=horse.slice();
-        reflection[1]+=horse[2]*.94;
+        const reflection=queen.slice();
+        reflection[1]+=queen[2]*.979;
         draw(4,reflection,f.chess,true);
-        draw(4,horse,f.chess);
+        draw(4,queen,f.chess);
       }
       draw(1,f.ace,f.paper);
       draw(2,f.king,f.paper);

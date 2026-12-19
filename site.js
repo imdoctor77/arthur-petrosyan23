@@ -136,7 +136,7 @@ function fallback(f) {
   $('.sea').style.opacity = f.water;
   $('.board').style.opacity = f.board;
   $('.cloth').style.opacity = f.cloth;
-  const keys = [f.tooth, f.ace, f.king, f.ball, f.horse];
+  const keys = [f.tooth, f.ace, f.king, f.ball, f.queen];
   const amounts = [f.enamel, f.paper, f.paper, f.pool, f.chess];
   props.forEach((img,i) => {
     const [x,y,size,yaw,pitch,roll] = keys[i];
