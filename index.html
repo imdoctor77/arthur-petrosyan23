@@ -11,8 +11,9 @@
   <link rel="preload" as="image" href="media/tooth.webp">
   <link rel="preload" as="font" href="fonts/cormorant.woff2" type="font/woff2" crossorigin>
   <link rel="preload" as="font" href="fonts/cormorant-italic.woff2" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css">
-  <script src="site.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script src="film.js?v=3" defer></script>
+  <script src="site.js?v=3" defer></script>
 </head>
 <body id="top">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -47,19 +48,17 @@
       <section class="hero" aria-labelledby="name">
         <div class="world" aria-hidden="true">
           <div class="sea"></div>
-          <canvas class="dust"></canvas>
-          <div class="art">
-            <div class="float">
-              <div class="orbit back"></div>
-              <div class="objects">
-                <img src="media/tooth.webp" width="600" height="600" fetchpriority="high" alt="">
-                <img src="media/king.webp" width="600" height="600" alt="">
-                <img src="media/eight.webp" width="600" height="600" alt="">
-                <img src="media/knight.webp" width="620" height="620" alt="">
-              </div>
-              <div class="orbit front"></div>
-            </div>
+          <div class="set cloth"></div>
+          <div class="set board"></div>
+          <div class="props">
+            <img class="tooth" src="media/tooth.webp" width="600" height="600" fetchpriority="high" alt="">
+            <img class="clubs" src="media/clubs.webp" width="1024" height="1536" alt="">
+            <img class="spades" src="media/spades.webp" width="1024" height="1536" alt="">
+            <img class="eight" src="media/eight.webp" width="600" height="600" alt="">
+            <img class="knight" src="media/knight.webp" width="620" height="620" alt="">
           </div>
+          <canvas id="film"></canvas>
+          <div class="grade"></div>
         </div>
 
         <div class="identity">
@@ -75,8 +74,7 @@
 
         <div class="bottom">
           <a class="scroll" href="#about"><svg aria-hidden="true" viewBox="0 0 20 30"><rect x="1" y="1" width="18" height="28" rx="9"/><path d="M10 7v5"/></svg>Листайте вниз</a>
-          <div class="controls" role="group" aria-label="Управление анимацией" hidden>
-            <button class="circle previous" aria-label="Предыдущая сцена"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+          <div class="controls" role="group" aria-label="Сцены" hidden>
             <span class="current" aria-hidden="true">01</span>
             <div class="track">
               <button aria-label="Зуб" aria-pressed="true"></button>
@@ -85,7 +83,6 @@
               <button aria-label="Шахматный конь" aria-pressed="false"></button>
             </div>
             <span class="total" aria-hidden="true">04</span>
-            <button class="circle next" aria-label="Следующая сцена"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
             <button class="circle playback" aria-label="Воспроизвести анимацию"><svg aria-hidden="true"><use href="#play"/></svg></button>
             <span class="sr" aria-live="polite" id="scene">1 из 4. Зуб</span>
           </div>

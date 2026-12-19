@@ -1,5 +1,6 @@
 const $ = selector => document.querySelector(selector);
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+let reduceMotion = motionPreference.matches;
 
 // iOS opens the native contact preview when the vCard is a regular link.
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -45,158 +46,225 @@ if (navigator.clipboard) {
   });
 }
 
+
 const story = $('.story');
 const hero = $('.hero');
-const pictures = [...document.querySelectorAll('.objects img')];
 const controls = $('.controls');
 const steps = [...controls.querySelectorAll('.track button')];
 const play = $('.playback');
-const last = pictures.length - 1;
-let activeSection = 0;
-let current = 0;
-let timer;
-let distance = 0;
-let scrollTarget = 0;
+const canvas = $('#film');
+const props = [...document.querySelectorAll('.props img')];
+const identity = $('.identity');
+const scrollHint = $('.scroll');
+const stops = [0, .318, .661, .958];
+const portrait = matchMedia('(max-aspect-ratio: 11/10) and (min-height: 541px), (max-width: 680px) and (orientation: portrait)');
+const {clamp, ease} = Film;
+let render, request, distance, current = 0, activeSection = 0;
+let width, height, position = 0, target = 0, elapsed = 0, lastTime = 0, lastPaint = 0;
+let playing = false, autoY = 0, visible = true;
+let lastPosition, lastLayout;
+const pointer = [0, 0], gaze = [0, 0];
 
-function show(index, direction = Math.sign(index - current)) {
-  if (current === index) return;
-  const previous = pictures[current];
-  const next = pictures[index];
-  current = index;
-  pictures.forEach(picture => {
-    picture.getAnimations?.().forEach(animation => animation.cancel());
-    picture.style.opacity = picture === next ? 1 : 0;
-  });
-  if (!reduceMotion.matches && next.animate) {
-    previous.animate([
-      { opacity: 1, transform: 'none' },
-      { opacity: 0, transform: 'translate(' + (-direction * 21) + '%, 7%) rotate(' + (-direction * 14) + 'deg) scale(.69)' }
-    ], { duration: 510, easing: 'cubic-bezier(.42,0,.55,1)' });
-    next.animate([
-      { opacity: 0, transform: 'translate(' + (direction * 22) + '%, -6%) rotate(' + (direction * 15) + 'deg) scale(.78)' },
-      { opacity: 1, transform: 'none' }
-    ], { duration: 800, delay: 170, fill: 'backwards', easing: 'cubic-bezier(.22,.72,.19,1)' });
+function queue() {
+  if (!request && visible && !document.hidden) request = requestAnimationFrame(tick);
+}
+
+function setPlayback(value) {
+  playing = value;
+  play.setAttribute('aria-label', value ? 'Приостановить анимацию' : 'Воспроизвести анимацию');
+  play.querySelector('use').setAttribute('href', value ? '#pause' : '#play');
+  queue();
+}
+
+function go(index) {
+  setPlayback(false);
+  if (distance) {
+    window.scrollTo({top: Math.round(stops[index] * distance), behavior: 'smooth'});
+  } else {
+    position = target = stops[index];
+    paint();
   }
-  $('.current').textContent = String(index + 1).padStart(2, '0');
-  steps.forEach((step, i) => step.setAttribute('aria-pressed', String(index === i)));
-  $('#scene').textContent = (index + 1) + ' из ' + pictures.length + '. ' + steps[index].getAttribute('aria-label');
 }
-
-function stop() {
-  clearInterval(timer);
-  timer = null;
-  play.setAttribute('aria-label', 'Воспроизвести анимацию');
-  play.querySelector('use').setAttribute('href', '#play');
+function interrupt() {
+  if (playing) setPlayback(false);
 }
-
-// Keep the native scroll position in sync with the controls, including after a wrap.
-function select(index, direction) {
-  show(index, direction);
-  scrollTarget = Math.round(index * distance / last);
-  if (distance) window.scrollTo({ top: scrollTarget, behavior: 'instant' });
-}
-function move(direction) {
-  select((current + direction + pictures.length) % pictures.length, direction);
-}
+window.addEventListener('touchmove', interrupt, {passive: true});
+window.addEventListener('wheel', interrupt, {passive: true});
 play.addEventListener('click', () => {
-  if (timer) return stop();
-  play.setAttribute('aria-label', 'Приостановить анимацию');
-  play.querySelector('use').setAttribute('href', '#pause');
-  move(1);
-  timer = setInterval(() => move(1), 4100);
+  if (playing) return setPlayback(false);
+  if (position >= .94) {
+    position = target = 0;
+    window.scrollTo({top: 0, behavior:'instant'});
+  } else if (distance) target = clamp(scrollY / distance);
+  autoY = scrollY;
+  setPlayback(true);
 });
-$('.previous').addEventListener('click', () => { stop(); move(-1); });
-$('.next').addEventListener('click', () => { stop(); move(1); });
-steps.forEach((step, index) => step.addEventListener('click', () => { stop(); select(index); }));
+steps.forEach((step, index) => step.addEventListener('click', () => go(index)));
 controls.addEventListener('keydown', event => {
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
-    stop();
-    move(event.key === 'ArrowRight' ? 1 : -1);
+    const next = (current + (event.key === 'ArrowRight' ? 1 : -1) + steps.length) % steps.length;
+    steps[next].focus({preventScroll:true});
+    go(next);
   }
 });
 document.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', () => {
-  stop();
-  if (!distance && link.hash === '#top') show(0);
+  setPlayback(false);
+  if (!distance && link.hash === '#top') go(0);
 }));
 
 function readScroll() {
   const y = window.scrollY;
-  if (timer && Math.abs(y - scrollTarget) > 1) stop();
-  if (distance) show(Math.max(0, Math.min(last, Math.round(y * last / distance))));
-  header.classList.toggle('solid', y > distance + 10);
-  const bottom = y + window.innerHeight >= document.documentElement.scrollHeight - 2;
+  if (playing && Math.abs(y - autoY) > 1.5) setPlayback(false);
+  if (!playing && distance) target = clamp(y / distance);
+  header.classList.toggle('solid', y > distance + 8);
+  const bottom = y + innerHeight >= document.documentElement.scrollHeight - 2;
   const active = bottom || $('#contacts').getBoundingClientRect().top < innerHeight * .48 ? 2
     : $('#about').getBoundingClientRect().top < innerHeight * .48 ? 1 : 0;
-  if (active === activeSection) return;
-  activeSection = active;
-  links.forEach((link, i) => {
-    if (active === i) link.setAttribute('aria-current', 'location');
-    else link.removeAttribute('aria-current');
+  if (active !== activeSection) {
+    activeSection = active;
+    links.forEach((link, i) => {
+      if (active === i) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+  }
+  queue();
+}
+
+function fallback(f) {
+  // Native perspective still follows the timeline on devices with WebGL disabled.
+  $('.sea').style.opacity = f.water;
+  $('.board').style.opacity = f.board;
+  $('.cloth').style.opacity = f.cloth;
+  const keys = [f.tooth, f.ace, f.king, f.ball, f.horse];
+  const amounts = [f.enamel, f.paper, f.paper, f.pool, f.chess];
+  props.forEach((img,i) => {
+    const [x,y,size,yaw,pitch,roll] = keys[i];
+    const style = img.style;
+    style.opacity = amounts[i];
+    if (!amounts[i]) return;
+    style.zIndex = i === 3 ? 4 : i === 0 ? 3 : i === 4 ? 0 : i;
+    const turn = i === 3 ? roll + yaw : roll;
+    style.transform = 'translate('+x*width+'px,'+y*height+'px) translate(-50%,-50%) perspective(1400px) scale3d('+size+','+size+','+size+') rotateZ('+turn+'rad)' +
+      (i === 3 ? '' : ' rotateY('+yaw+'rad) rotateX('+pitch+'rad)');
   });
 }
 
-// Perspective projection keeps nearby motes larger and faster than distant ones.
-const dust = $('.dust');
-const ctx = dust.getContext('2d');
-const motes = Array.from({length: 145}, () => ({
-  x: Math.random() - .5, y: Math.random(), z: .4 + Math.random(),
-  phase: Math.random() * Math.PI * 2
-}));
-let frame;
-let visible = false;
-let lastFrame = 0;
-function drawDust(time) {
-  const w = dust.width, h = dust.height;
-  const size = Math.min(w, h) / 850;
-  ctx.clearRect(0, 0, w, h);
-  for (const p of motes) {
-    const x = (.5 + (p.x + .018 * Math.sin(time * .23 + p.phase)) / p.z) * w;
-    if (x < 0 || x > w) continue;
-    const altitude = (p.y + time * .012 / p.z) % 1;
-    const y = (1 - altitude) * h * .66;
-    const light = .45 + .31 * Math.sin(time * .7 + p.phase);
-    ctx.globalAlpha = light * Math.sin(altitude * Math.PI) * x / w;
-    ctx.fillStyle = '#c7e5ff';
-    ctx.beginPath();
-    ctx.arc(x, y, Math.max(.55, size / p.z), 0, Math.PI * 2);
-    ctx.fill();
+function paint() {
+  const p = Film.cut(position), mobile = portrait.matches;
+  const f = Film.compose(p, width/height, mobile, elapsed, gaze);
+  if (render) {
+    render(f);
+  } else fallback(f);
+
+  if (position === lastPosition && mobile === lastLayout) return;
+  lastLayout = mobile;
+  lastPosition = position;
+  const away = ease(.026,.092,p);
+  identity.inert = away > .55;
+  identity.style.opacity = 1 - away;
+  identity.style.visibility = away === 1 ? 'hidden' : 'visible';
+  identity.style.translate = '0 ' + -away * (mobile ? 43 : 80) + 'px';
+  const hint = 1 - away + ease(.91,.97,p);
+  scrollHint.style.opacity = hint;
+  scrollHint.inert = hint < .45;
+  controls.style.left = mobile ? '' : (71.5 - 21.5 * ease(.072,.245,p)) + '%';
+  const scene = p < .195 ? 0 : p < .523 ? 1 : p < .814 ? 2 : 3;
+  if (scene !== current) {
+    current = scene;
+    $('.current').textContent = '0' + (scene + 1);
+    steps.forEach((s,i) => s.setAttribute('aria-pressed',String(i===scene)));
+    $('#scene').textContent = (scene+1)+' из 4. '+steps[scene].getAttribute('aria-label');
   }
+  const ends = [0,.195,.523,.814,1];
+  steps.forEach((step,i) => {
+    const fill = Math.max(i === scene ? .14 : 0,clamp((p-ends[i])/(ends[i+1]-ends[i])));
+    step.style.setProperty('--fill', (fill*100).toFixed(1)+'%');
+  });
 }
+
 function tick(time) {
-  if (time - lastFrame > 40) {
-    drawDust(time / 1000);
-    lastFrame = time;
+  request = 0;
+  const dt = Math.min(playing ? 150 : 64, time - lastTime);
+  lastTime = time;
+  if (!visible || document.hidden) return;
+  if (playing) {
+    // Programmatic playback and touch scrolling drive one playhead.
+    target = clamp(target + dt/3800);
+    autoY = Math.round(target*distance);
+    if (distance) window.scrollTo({top:autoY,behavior:'instant'});
+    if (target >= 1) setPlayback(false);
   }
-  frame = requestAnimationFrame(tick);
+  const direct = reduceMotion || playing;
+  const delta = target - position;
+  position += delta * (direct ? 1 : 1 - Math.exp(-dt/(portrait.matches ? 71 : 58)));
+  if (Math.abs(delta)<.00004) position = target;
+  for(let i=0;i<2;i++)gaze[i] += (pointer[i]-gaze[i])*(1-Math.exp(-dt/225));
+  if (!reduceMotion) elapsed += dt/1000;
+  if (direct || position !== lastPosition || time-lastPaint>39) {
+    paint();
+    lastPaint = time;
+  }
+  if (!reduceMotion || playing) queue();
 }
-function refreshMotion() {
-  cancelAnimationFrame(frame);
-  hero.classList.toggle('away', !visible || document.hidden);
-  if (!visible || document.hidden || !ctx) return;
-  if (reduceMotion.matches) drawDust(0);
-  else frame = requestAnimationFrame(tick);
-}
+
 function resize() {
-  story.classList.toggle('active', !reduceMotion.matches && hero.offsetHeight <= innerHeight + 1);
+  const firstLayout = distance === undefined;
+  story.classList.toggle('active', !reduceMotion && hero.offsetHeight <= innerHeight+1);
+  hero.classList.add('ready');
+  play.hidden = reduceMotion;
+  if (reduceMotion) setPlayback(false);
   distance = story.offsetHeight - hero.offsetHeight;
-  const ratio = Math.min(devicePixelRatio, 1.5, 1800 / dust.clientWidth);
-  dust.width = Math.round(dust.clientWidth * ratio);
-  dust.height = Math.round(dust.clientHeight * ratio);
+  width = hero.clientWidth;
+  height = hero.clientHeight;
+  const density = Math.min(devicePixelRatio,1.8,Math.sqrt(1760000/(width*height)));
+  if (canvas.width !== Math.round(width*density)) canvas.width = Math.round(width*density);
+  if (canvas.height !== Math.round(height*density)) canvas.height = Math.round(height*density);
   readScroll();
-  refreshMotion();
+  if (firstLayout || reduceMotion) position = target;
+  paint();
 }
+
+async function prepare() {
+  try {
+    render = await Film.renderer(canvas,props);
+    paint();
+    hero.classList.toggle('rendering', !!render);
+  } catch (error) {
+    console.warn('Using native animation',error);
+    render = null;
+    hero.classList.remove('rendering');
+  }
+}
+canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();
+  render=null;
+  hero.classList.remove('rendering');
+  paint();
+});
+canvas.addEventListener('webglcontextrestored',prepare);
 new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting;
-  if (!visible) stop();
-  refreshMotion();
+  if (!visible) setPlayback(false);
+  else { readScroll(); queue(); }
 }).observe(hero);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stop();
-  refreshMotion();
+  if (document.hidden) setPlayback(false);
+  queue();
 });
+hero.addEventListener('pointermove',event=>{
+  if (event.pointerType!=='mouse'||reduceMotion)return;
+  pointer[0]=event.clientX/width-.5;
+  pointer[1]=event.clientY/height-.5;
+});
+hero.addEventListener('pointerleave',()=>pointer.fill(0));
 controls.hidden = false;
 window.addEventListener('scroll', readScroll, {passive: true});
 window.addEventListener('resize', resize);
-reduceMotion.addEventListener('change', resize);
+motionPreference.addEventListener('change', event => {
+  reduceMotion = event.matches;
+  resize();
+  queue();
+});
 resize();
+prepare();
