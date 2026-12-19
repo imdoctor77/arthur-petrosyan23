@@ -23,11 +23,11 @@ const Film = (() => {
     });
   }
 
-  // Hold the silhouettes for a beat, then accelerate through each camera pass.
+  // One continuous run, with an immediate push past the first object.
   const timing = [
-    [0,0],[.083,.062],[.228,.265],[.318,.318],[.385,.37],
-    [.456,.447],[.589,.617],[.661,.661],[.723,.705],
-    [.87,.888],[.958,.958],[1,1]
+    [0,0],[.164,.210],[.318,.318],[.415,.407],
+    [.557,.595],[.661,.661],[.746,.731],
+    [.838,.858],[.958,.958],[1,1]
   ];
   const cut = progress => path(timing,progress)[0];
 
@@ -178,6 +178,7 @@ const Film = (() => {
         floorUV=(floorUV-vec2(.34,.45))*(.944-shift*.81)+vec2(.34,.45)+vec2(.2*shift,0.)-cursor*.018;
         vec3 glass=texture(board,floorUV).rgb;
         vec2 d=(uv-pedestal.xy)*vec2(aspect,1.)/pedestal.z;
+        glass+=vec3(.043,.124,.236)*spot((d+vec2(.02,.77))*vec2(2.5,2.4));
         glass*=1.-.86*spot((d-vec2(.0,-.01))*vec2(3.8,22.));
         glass*=1.-.45*smoothstep(.53,.92,uv.y)*mobile;
         c=mix(c,glass,layers.z);
@@ -295,13 +296,11 @@ const Film = (() => {
         vec3 halfVector=normalize(vec3(.58*sin(p*20.+t*.37),.31,1.));
         float spec=pow(abs(dot(halfVector,norm)),38.);
         col*=.99+.052*norm.y;
-        col+=vec3(.53,.8,1.)*(.16*fresnel+.175*spec+.22*sheen*light);
         if(kind==4){
-          float sweep=stripe(uv.x+.35*uv.y-.64-.58*sin((p-.917)*14.+t*.55),.033);
-          float facets=1.-smoothstep(.3,.42,uv.y)+smoothstep(.69,.85,uv.y);
-          col+=vec3(.72,.93,1.)*sweep*facets*smoothstep(.42,.88,light)*.55;
-        }
-        if(mirror>.0){col*=vec3(.48,.71,.99);alpha*=.34*smoothstep(.68,.99,uv.y);}
+          float sweep=stripe(uv.x+.16*uv.y-.21-.68*smoothstep(.84,1.,p)-.04*sin(t*.71),.085);
+          col+=vec3(.46,.79,1.)*(.12*fresnel+.15*sweep*(.38+light));
+          if(mirror>.0){col*=vec3(.48,.71,.99);alpha*=.54*smoothstep(.68,.99,uv.y);}
+        }else col+=vec3(.53,.8,1.)*(.16*fresnel+.175*spec+.22*sheen*light);
       }
       pixel=vec4(col,alpha*shot.w);
     }`;
@@ -546,7 +545,7 @@ const Film = (() => {
       }
       if(f.chess){
         const reflection=queen.slice();
-        reflection[1]+=queen[2]*.979;
+        reflection[1]+=queen[2]*.967;
         draw(4,reflection,f.chess,true);
         draw(4,queen,f.chess);
       }

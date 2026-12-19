@@ -57,11 +57,13 @@ const props = [...document.querySelectorAll('.props img')];
 const identity = $('.identity');
 const scrollHint = $('.scroll');
 const stops = [0, .318, .661, .958];
+const flightMs = 940;
 const portrait = matchMedia('(max-aspect-ratio: 11/10) and (min-height: 541px), (max-width: 680px) and (orientation: portrait)');
 const {clamp, ease} = Film;
 let render, request, distance, current = 0, activeSection = 0;
 let width, height, position = 0, target = 0, elapsed = 0, lastTime = 0, lastPaint = 0;
 let playing = false, autoY = 0, visible = true;
+let flightStart = 0;
 let lastPosition, lastLayout;
 const pointer = [0, 0], gaze = [0, 0];
 
@@ -85,20 +87,59 @@ function go(index) {
     paint();
   }
 }
-function interrupt() {
-  if (playing) setPlayback(false);
-}
-window.addEventListener('touchmove', interrupt, {passive: true});
-window.addEventListener('wheel', interrupt, {passive: true});
-play.addEventListener('click', () => {
-  if (playing) return setPlayback(false);
+function launch() {
   if (position >= .94) {
     position = target = 0;
     window.scrollTo({top: 0, behavior:'instant'});
   } else if (distance) target = clamp(scrollY / distance);
   autoY = scrollY;
+  flightStart = performance.now() - target * flightMs;
   setPlayback(true);
-});
+}
+play.addEventListener('click', () => playing ? setPlayback(false) : launch());
+
+// Only the first forward gesture at the very top runs the full shot.
+// Subsequent gestures, reverse scrolling and pinch zoom remain native.
+const atStart = () => !reduceMotion && !playing && distance > 0 && scrollY <= 1;
+let swipe = null;
+function beginSwipe(event) {
+  const point = event.touches[0];
+  swipe = atStart() && event.touches.length === 1
+    ? {x:point.clientX, y:point.clientY, running:false} : null;
+}
+function advanceSwipe(event) {
+  if (!swipe || !event.cancelable || event.touches.length !== 1) return;
+  const point = event.touches[0];
+  const dy = swipe.y - point.clientY;
+  if (!swipe.running && (dy < 0 || Math.abs(point.clientX - swipe.x) > dy)) {
+    swipe = null;
+    return;
+  }
+  event.preventDefault();
+  if (!swipe.running && dy >= 10) {
+    swipe.running = true;
+    launch();
+  }
+}
+let lastWheel = -Infinity;
+function advanceWheel(event) {
+  if (!event.cancelable || event.ctrlKey || event.deltaY <= Math.abs(event.deltaX)) return;
+  const first = atStart();
+  if (!first && !(playing && event.timeStamp - lastWheel < 160)) return;
+  event.preventDefault();
+  lastWheel = event.timeStamp;
+  if (first) launch();
+}
+for (const area of [header, hero]) {
+  area.addEventListener('touchstart', beginSwipe, {passive:true});
+  area.addEventListener('touchmove', advanceSwipe, {passive:false});
+  area.addEventListener('wheel', advanceWheel, {passive:false});
+}
+function interrupt(event) {
+  if (playing && !event.defaultPrevented) setPlayback(false);
+}
+window.addEventListener('touchmove', interrupt, {passive:true});
+window.addEventListener('wheel', interrupt, {passive:true});
 steps.forEach((step, index) => step.addEventListener('click', () => go(index)));
 controls.addEventListener('keydown', event => {
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -188,16 +229,15 @@ function tick(time) {
   const dt = Math.min(playing ? 150 : 64, time - lastTime);
   lastTime = time;
   if (!visible || document.hidden) return;
+  const direct = reduceMotion || playing;
   if (playing) {
-    // Programmatic playback and touch scrolling drive one playhead.
-    target = clamp(target + dt/3800);
+    target = clamp((time - flightStart)/flightMs);
     autoY = Math.round(target*distance);
     if (distance) window.scrollTo({top:autoY,behavior:'instant'});
     if (target >= 1) setPlayback(false);
   }
-  const direct = reduceMotion || playing;
   const delta = target - position;
-  position += delta * (direct ? 1 : 1 - Math.exp(-dt/(portrait.matches ? 71 : 58)));
+  position += delta * (direct ? 1 : 1 - Math.exp(-dt/42));
   if (Math.abs(delta)<.00004) position = target;
   for(let i=0;i<2;i++)gaze[i] += (pointer[i]-gaze[i])*(1-Math.exp(-dt/225));
   if (!reduceMotion) elapsed += dt/1000;
